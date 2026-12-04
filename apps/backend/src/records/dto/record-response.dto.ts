@@ -46,3 +46,8 @@ export class UploadResponseDto {
   @ApiProperty({ type: MedicalFileResponseDto }) file: MedicalFileResponseDto;
   @ApiProperty({ type: MedicalResultResponseDto }) result: MedicalResultResponseDto;
 }
+
+export class TelegramFileDeliveryResponseDto {
+  @ApiProperty({ enum: ['document', 'link'], description: 'Confirmed Telegram delivery mode.' })
+  mode: 'document' | 'link';
+}

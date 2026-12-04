@@ -389,8 +389,10 @@ type RequirementOption = {
                   <li class="linked-result">
                     <a
                       href="#"
-                      [attr.aria-label]="'Скачать файл ' + entry.file.originalName"
-                      (click)="downloadFile($event, entry.file.id, entry.file.originalName)"
+                      class="file-delivery-link"
+                      [attr.aria-label]="'Отправить файл в чат с ботом: ' + entry.file.originalName"
+                      [attr.aria-disabled]="sendingFileId() === entry.file.id"
+                      (click)="sendFileToTelegram($event, entry.file.id)"
                       >{{ entry.file.originalName }}</a
                     >
                     <small>
@@ -442,8 +444,10 @@ type RequirementOption = {
                   <li class="unmatched-file">
                     <a
                       href="#"
-                      [attr.aria-label]="'Скачать файл ' + entry.file.originalName"
-                      (click)="downloadFile($event, entry.file.id, entry.file.originalName)"
+                      class="file-delivery-link"
+                      [attr.aria-label]="'Отправить файл в чат с ботом: ' + entry.file.originalName"
+                      [attr.aria-disabled]="sendingFileId() === entry.file.id"
+                      (click)="sendFileToTelegram($event, entry.file.id)"
                       >{{ entry.file.originalName }}</a
                     >
                     @if (canManage(entry.file)) {
@@ -596,6 +600,23 @@ type RequirementOption = {
                 Назначить
               </button>
             }
+          </section>
+        </div>
+      }
+      @if (modal() === 'delivery') {
+        <div class="modal-backdrop" (click)="closeModal()">
+          <section
+            class="modal delivery-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delivery-modal-title"
+            (click)="$event.stopPropagation()"
+          >
+            <button class="modal-close" type="button" aria-label="Закрыть" (click)="closeModal()">
+              ×
+            </button>
+            <h2 id="delivery-modal-title">{{ deliveryMessage() }}</h2>
+            <button class="primary-button" type="button" (click)="closeModal()">Закрыть</button>
           </section>
         </div>
       }
@@ -1146,6 +1167,10 @@ type RequirementOption = {
       .unmatched-file a {
         flex: 1;
       }
+      .file-delivery-link[aria-disabled='true'] {
+        pointer-events: none;
+        opacity: 0.6;
+      }
       .assign-button {
         min-height: 34px;
         padding: 6px 10px;
@@ -1410,7 +1435,8 @@ export class WorkspacePage implements OnInit {
   readonly searchQuery = signal('');
   readonly expandedRequirements = signal<Record<string, boolean>>({});
   readonly unmatchedExpanded = signal(false);
-  readonly modal = signal<'attempts' | 'assignment' | null>(null);
+  readonly modal = signal<'attempts' | 'assignment' | 'delivery' | null>(null);
+  readonly deliveryMessage = signal('');
   readonly assignmentResult = signal<MedicalResult | undefined>(undefined);
   readonly assignmentOwnerId = signal<string | undefined>(undefined);
   readonly assignmentRole = signal<PatientRole | undefined>(undefined);
@@ -1424,6 +1450,7 @@ export class WorkspacePage implements OnInit {
   readonly busy = signal(false);
   readonly error = signal('');
   readonly message = signal('');
+  readonly sendingFileId = signal<string | null>(null);
   private toastTimeout?: ReturnType<typeof setTimeout>;
   private routeDataReady = false;
   readonly selectedFile = signal<File | undefined>(undefined);
@@ -1838,6 +1865,7 @@ export class WorkspacePage implements OnInit {
     this.assignmentRole.set(role);
     this.assignmentRequirementId.set('');
     this.assignmentNormality.set(undefined);
+    this.deliveryMessage.set('');
     this.assignmentError.set('');
     this.modal.set('assignment');
     if (result.interpretationStatus === 'pending') {
@@ -1855,6 +1883,7 @@ export class WorkspacePage implements OnInit {
     this.assignmentError.set('');
     this.assignmentRequirementId.set('');
     this.assignmentNormality.set(undefined);
+    this.deliveryMessage.set('');
   }
   retryAssignmentInterpretation(): void {
     const result = this.assignmentResult();
@@ -2336,21 +2365,25 @@ export class WorkspacePage implements OnInit {
         error: (error) => this.fail(error),
       });
   }
-  downloadFile(event: MouseEvent, id: string, name: string) {
+  sendFileToTelegram(event: MouseEvent, id: string): void {
     event.preventDefault();
-    if (this.telegram.isTelegramWebApp) {
-      this.api.downloadUrl(id).subscribe({
-        next: ({ url }) => {
-          const handled = this.telegram.downloadFile(url, name, (downloaded) => {
-            if (!downloaded) this.downloadInBrowser(id, name);
-          });
-          if (!handled) this.downloadInBrowser(id, name);
-        },
-        error: (e) => this.fail(e),
-      });
-      return;
-    }
-    this.downloadInBrowser(id, name);
+    if (this.sendingFileId()) return;
+    this.sendingFileId.set(id);
+    this.api.sendToTelegram(id).subscribe({
+      next: ({ mode }) => {
+        this.sendingFileId.set(null);
+        this.deliveryMessage.set(
+          mode === 'document'
+            ? 'Файл отправлен в чат с ботом'
+            : 'Ссылка отправлена в чат с ботом',
+        );
+        this.modal.set('delivery');
+      },
+      error: (error) => {
+        this.sendingFileId.set(null);
+        this.fail(error);
+      },
+    });
   }
   private downloadInBrowser(id: string, name: string) {
     this.api.download(id).subscribe({ next: (b) => this.save(b, name), error: (e) => this.fail(e) });

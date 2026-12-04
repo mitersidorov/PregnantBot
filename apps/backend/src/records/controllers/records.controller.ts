@@ -21,7 +21,12 @@ import { UpdateResultDateDto } from '../dto/update-result-date.dto';
 import { RecordsService } from '../services/records.service';
 import type { UploadedMedicalFile } from '../types/uploaded-medical-file.interface';
 import { ErrorResponseDto } from '../../common/error/error-response.dto';
-import { MedicalFileResponseDto, MedicalResultResponseDto, UploadResponseDto } from '../dto/record-response.dto';
+import {
+  MedicalFileResponseDto,
+  MedicalResultResponseDto,
+  TelegramFileDeliveryResponseDto,
+  UploadResponseDto,
+} from '../dto/record-response.dto';
 import { ThrottleRoute } from '../../common/throttling/throttle-route.decorator';
 
 @ApiTags('records')
@@ -82,6 +87,15 @@ export class RecordsController {
       'Content-Disposition': 'attachment; filename="pregnantbot-records.zip"',
     });
     return archive.pipe(response);
+  }
+  @Post(':id/send')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Send one authorized file to the authenticated user in a private Telegram chat.' })
+  @ApiResponse({ status: 200, description: 'Telegram Bot API confirmed delivery.', type: TelegramFileDeliveryResponseDto })
+  @ApiResponse({ status: 409, description: 'The bot cannot message this Telegram chat.', type: ErrorResponseDto })
+  @ApiResponse({ status: 503, description: 'Telegram delivery or private-link generation failed.', type: ErrorResponseDto })
+  send(@Param('id') id: string, @Req() request: AuthorizedRequest) {
+    return this.service.sendToTelegram(id, request.telegramUser.id);
   }
   @Get(':id/download')
   @ApiOperation({ summary: 'Stream a private file through this authenticated API response.' })

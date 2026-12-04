@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   PayloadTooLargeException,
   Logger,
 } from '@nestjs/common';
@@ -23,6 +24,10 @@ import { requirementMatchesFinding } from './checklist-finding-matcher';
 import type { UploadedMedicalFile } from '../types/uploaded-medical-file.interface';
 import type { ChecklistMatchedFinding, ExtractedFinding } from '../types/extracted-finding.interface';
 import type { UpdateResultDateDto } from '../dto/update-result-date.dto';
+import {
+  TelegramAttachmentTooLargeError,
+  TelegramNotificationService,
+} from '../../notifications/services/telegram-notification.service';
 
 @Injectable()
 export class RecordsService {
@@ -35,6 +40,7 @@ export class RecordsService {
     private readonly interpretation: InterpretationService,
     private readonly dataSource: DataSource,
     private readonly checklist: ChecklistService,
+    @Optional() private readonly telegram?: TelegramNotificationService,
   ) {}
   async upload(file: UploadedMedicalFile, userId: number): Promise<{ file: MedicalFile; result: MedicalResult }> {
     if (!file || file.size > 20 * 1024 * 1024)
@@ -120,6 +126,33 @@ export class RecordsService {
   }
   async downloadUrl(file: MedicalFile): Promise<string> {
     return this.storage.createDownloadUrl(file.objectKey, file.originalName, file.contentType);
+  }
+  async sendToTelegram(id: string, userId: number): Promise<{ mode: 'document' | 'link' }> {
+    const file = await this.file(id);
+    const chatId = String(userId);
+    if (!this.telegram) throw new ServiceUnavailableException('Telegram notifications are not configured.');
+    const telegramDocumentLimit = 50 * 1024 * 1024;
+
+    if (file.byteSize <= telegramDocumentLimit) {
+      try {
+        const bytes = await this.storage.downloadFile(file.objectKey);
+        await this.telegram.sendDocument(chatId, {
+          bytes,
+          fileName: file.originalName,
+          contentType: file.contentType,
+        });
+        return { mode: 'document' };
+      } catch (error) {
+        if (!(error instanceof TelegramAttachmentTooLargeError)) throw error;
+      }
+    }
+
+    const url = await this.downloadUrl(file);
+    if (!/^https:\/\//i.test(url)) {
+      throw new ServiceUnavailableException('A private HTTPS link for this file is not available.');
+    }
+    await this.telegram.sendMessage(chatId, `Файл анализа «${file.originalName}»:\n${url}`);
+    return { mode: 'link' };
   }
   async archive(): Promise<PassThrough> {
     const files = await this.files.find({ order: { uploadedAt: 'ASC' } });
