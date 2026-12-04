@@ -82,7 +82,12 @@ export class HttpService {
         };
 
         if (body && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
-          fetchOptions.body = JSON.stringify(body);
+          if (typeof FormData !== 'undefined' && body instanceof FormData) {
+            delete (fetchOptions.headers as Record<string, string>)['Content-Type'];
+            fetchOptions.body = body;
+          } else {
+            fetchOptions.body = JSON.stringify(body);
+          }
         }
 
         const response = await fetch(url, fetchOptions);
@@ -104,7 +109,10 @@ export class HttpService {
 
         if (!response.ok) {
           if (!safeToRetry || (response.status < 500 && response.status !== 429) || attempt === retryLimit) {
-            throw new NonRetryableHttpError(`External HTTP request failed with status ${response.status}`);
+            throw new NonRetryableHttpError(`External HTTP request failed with status ${response.status}`, {
+              status: response.status,
+              data: responseData,
+            });
           }
           throw new RetryableHttpError(`External HTTP request failed with status ${response.status}`);
         }
@@ -153,6 +161,10 @@ export class HttpService {
     return this.request<T>({ method: 'POST', url, body, headers });
   }
 
+  async postMultipart<T = any>(url: string, body: FormData): Promise<HttpResponse<T>> {
+    return this.request<T>({ method: 'POST', url, body });
+  }
+
   async put<T = any>(url: string, body: any, headers?: Record<string, string>): Promise<HttpResponse<T>> {
     return this.request<T>({ method: 'PUT', url, body, headers });
   }
@@ -171,4 +183,15 @@ export class HttpService {
 }
 
 class RetryableHttpError extends Error {}
-class NonRetryableHttpError extends Error {}
+export class ExternalHttpError extends Error {
+  readonly status: number;
+  readonly data: unknown;
+
+  constructor(message: string, details: { status: number; data: unknown }) {
+    super(message);
+    this.status = details.status;
+    this.data = details.data;
+  }
+}
+
+class NonRetryableHttpError extends ExternalHttpError {}

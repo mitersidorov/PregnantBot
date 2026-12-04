@@ -8,10 +8,11 @@ import { MedicalResult } from './entities/medical-result.entity';
 import { RecordsController } from './controllers/records.controller';
 import { InterpretationService } from './services/interpretation.service';
 import { RecordsService } from './services/records.service';
+import { NotificationsModule } from '../notifications/notifications.module';
 
-// Provides protected document, result proposal, confirmation, and download APIs.
+// Provides protected document, result proposal, confirmation, download, and Telegram delivery APIs.
 @Module({
-  imports: [TypeOrmModule.forFeature([MedicalFile, MedicalResult, Requirement]), ChecklistModule, S3Module],
+  imports: [TypeOrmModule.forFeature([MedicalFile, MedicalResult, Requirement]), ChecklistModule, S3Module, NotificationsModule],
   controllers: [RecordsController],
   providers: [RecordsService, InterpretationService],
 })

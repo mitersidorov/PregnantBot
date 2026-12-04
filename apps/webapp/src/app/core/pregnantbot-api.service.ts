@@ -35,6 +35,9 @@ export interface UploadResponse {
   file: RecordFile;
   result: MedicalResult;
 }
+export interface TelegramFileDeliveryResponse {
+  mode: 'document' | 'link';
+}
 export type PatientRole = 'wife' | 'husband';
 export interface CurrentUserResponse {
   patientRole: PatientRole;
@@ -135,6 +138,13 @@ export class PregnantBotApi {
   downloadUrl(id: string): Observable<{ url: string; expiresIn: number }> {
     return this.http.get<{ url: string; expiresIn: number }>(
       `/api/records/${encodeURIComponent(id)}/download-url`,
+      this.options(),
+    );
+  }
+  sendToTelegram(id: string): Observable<TelegramFileDeliveryResponse> {
+    return this.http.post<TelegramFileDeliveryResponse>(
+      `/api/records/${encodeURIComponent(id)}/send`,
+      {},
       this.options(),
     );
   }
