@@ -38,7 +38,11 @@ export class TelegramNotificationService {
     const baseUrl = (process.env.TELEGRAM_API_BASE_URL?.trim() || 'https://api.telegram.org').replace(/\/+$/, '');
     const form = new FormData();
     form.append('chat_id', chatId);
-    form.append('document', new Blob([new Uint8Array(document.bytes)], { type: document.contentType }), document.fileName);
+    form.append(
+      'document',
+      new Blob([new Uint8Array(document.bytes)], { type: document.contentType }),
+      document.fileName,
+    );
 
     try {
       const response = await this.http.postMultipart<{

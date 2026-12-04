@@ -12,7 +12,12 @@ import { NotificationsModule } from '../notifications/notifications.module';
 
 // Provides protected document, result proposal, confirmation, download, and Telegram delivery APIs.
 @Module({
-  imports: [TypeOrmModule.forFeature([MedicalFile, MedicalResult, Requirement]), ChecklistModule, S3Module, NotificationsModule],
+  imports: [
+    TypeOrmModule.forFeature([MedicalFile, MedicalResult, Requirement]),
+    ChecklistModule,
+    S3Module,
+    NotificationsModule,
+  ],
   controllers: [RecordsController],
   providers: [RecordsService, InterpretationService],
 })
