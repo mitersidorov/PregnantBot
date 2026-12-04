@@ -4,6 +4,7 @@ import { MedicalFile } from '../entities/medical-file.entity';
 import { MedicalResult } from '../entities/medical-result.entity';
 import { Requirement } from '../../checklist/entities/requirement.entity';
 import { RecordsService } from './records.service';
+import { TelegramAttachmentTooLargeError } from '../../notifications/services/telegram-notification.service';
 
 describe('RecordsService uploads', () => {
   afterEach(() => {
@@ -385,6 +386,139 @@ describe('RecordsService uploads', () => {
 
     await expect(service.downloadStream('file-2')).resolves.toEqual({ file, stream });
     expect(storage.downloadFileStream).toHaveBeenCalledWith('medical/file-2');
+  });
+
+  it('sends the human analysis title before the document to the authenticated recipient', async () => {
+    const file = {
+      id: 'file-telegram-1',
+      originalName: 'report.pdf',
+      objectKey: 'medical/file-telegram-1',
+      contentType: 'application/pdf',
+      byteSize: 12,
+      results: [
+        {
+          versionNumber: 1,
+          testName: 'Общий анализ крови',
+          extractedFindings: [{ testName: 'CBC', pageNumber: 1 }],
+          requirements: [{ name: 'Общий анализ крови' }],
+        },
+      ],
+    };
+    const events: string[] = [];
+    const files = {
+      findOne: jest.fn(async (_options: unknown) => {
+        void _options;
+        return file;
+      }),
+    };
+    const storage = { downloadFile: jest.fn(async () => Buffer.from('pdf')) };
+    const telegram = {
+      sendMessage: jest.fn(async (chatId: string, text: string) => {
+        events.push(`message:${chatId}:${text}`);
+      }),
+      sendDocument: jest.fn(async (chatId: string) => {
+        events.push(`document:${chatId}`);
+      }),
+    };
+    const service = new RecordsService(
+      files as never,
+      {} as never,
+      {} as never,
+      storage as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      telegram as never,
+    );
+
+    await expect(service.sendToTelegram('file-telegram-1', 101)).resolves.toEqual({ mode: 'document' });
+    expect(events).toEqual(['message:101:Название: Общий анализ крови', 'document:101']);
+    expect(files.findOne).toHaveBeenCalledWith({
+      where: { id: 'file-telegram-1' },
+      relations: { results: { requirements: true } },
+    });
+  });
+
+  it('does not send the document when the title message fails', async () => {
+    const files = {
+      findOne: jest.fn(async () => ({
+        id: 'file-telegram-2',
+        originalName: 'report.pdf',
+        objectKey: 'medical/file-telegram-2',
+        contentType: 'application/pdf',
+        byteSize: 12,
+        results: [{ versionNumber: 1, testName: 'CBC', requirements: [], extractedFindings: [] }],
+      })),
+    };
+    const storage = { downloadFile: jest.fn(async () => Buffer.from('pdf')) };
+    const telegram = {
+      sendMessage: jest.fn(async () => {
+        throw new Error('title delivery failed');
+      }),
+      sendDocument: jest.fn(),
+    };
+    const service = new RecordsService(
+      files as never,
+      {} as never,
+      {} as never,
+      storage as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      telegram as never,
+    );
+
+    await expect(service.sendToTelegram('file-telegram-2', 202)).rejects.toThrow('title delivery failed');
+    expect(telegram.sendDocument).not.toHaveBeenCalled();
+  });
+
+  it('sends the title once and then a link when Telegram cannot attach the document', async () => {
+    const file = {
+      id: 'file-telegram-3',
+      originalName: 'unknown-report.pdf',
+      objectKey: 'medical/file-telegram-3',
+      contentType: 'application/pdf',
+      byteSize: 12,
+      results: [{ versionNumber: 1, testName: null, requirements: [], extractedFindings: [{ testName: 'CBC' }] }],
+    };
+    const files = {
+      findOne: jest.fn(async (_options: unknown) => {
+        void _options;
+        return file;
+      }),
+    };
+    const storage = {
+      downloadFile: jest.fn(async () => Buffer.from('pdf')),
+      createDownloadUrl: jest.fn(async () => 'https://files.example.test/file-telegram-3'),
+    };
+    const telegram = {
+      sendMessage: jest.fn(async (chatId: string, text: string) => {
+        void chatId;
+        void text;
+      }),
+      sendDocument: jest.fn(async () => {
+        throw new TelegramAttachmentTooLargeError();
+      }),
+    };
+    const service = new RecordsService(
+      files as never,
+      {} as never,
+      {} as never,
+      storage as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      telegram as never,
+    );
+
+    await expect(service.sendToTelegram('file-telegram-3', 303)).resolves.toEqual({ mode: 'link' });
+    expect(telegram.sendMessage).toHaveBeenNthCalledWith(1, '303', 'Название: CBC');
+    expect(telegram.sendMessage).toHaveBeenNthCalledWith(
+      2,
+      '303',
+      'Ссылка на файл:\nhttps://files.example.test/file-telegram-3',
+    );
+    expect(telegram.sendMessage.mock.calls[1][1]).not.toContain('Название:');
   });
 
   it('matches the live multipage PDF to both checklist roles for the husband uploader', async () => {
