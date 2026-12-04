@@ -6,6 +6,7 @@ import {
   NotFoundException,
   Optional,
   PayloadTooLargeException,
+  ServiceUnavailableException,
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
