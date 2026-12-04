@@ -137,8 +137,42 @@ describe('NotificationSchedulerService', () => {
     await service.sendWeeklyChecklistReminders(new Date('2026-11-16T07:00:00.000Z'));
     expect(telegram.sendMessage).toHaveBeenCalledWith(
       '101',
-      expect.stringContaining('Также остались просроченные пункты по дням цикла'),
+      expect.stringContaining('Просроченные анализы:\n• Pelvic ultrasound'),
     );
+  });
+
+  it('keeps overdue and upcoming analyses as separate one-name-per-line lists', async () => {
+    const cycle = {
+      id: 'cycle-lists',
+      status: 'active',
+      startDate: '2026-11-01',
+      checklist: [
+        {
+          status: 'pending',
+          result: null,
+          requirement: { name: 'Overdue analysis', patientApplicability: 'wife', cycleDayHint: 7, validityDays: 365 },
+        },
+        {
+          status: 'pending',
+          result: null,
+          requirement: {
+            name: 'Upcoming analysis',
+            description: 'Scheduling details stay out of the reminder line.',
+            patientApplicability: 'wife',
+            cycleDayHint: 27,
+            validityDays: 365,
+          },
+        },
+      ],
+    } as unknown as Cycle;
+    const { service, telegram } = setup([cycle]);
+
+    await service.sendWeeklyChecklistReminders(new Date('2026-11-16T07:00:00.000Z'));
+
+    const message = telegram.sendMessage.mock.calls[0]?.[1] as string;
+    expect(message).toContain('Просроченные анализы:\n• Overdue analysis');
+    expect(message).toContain('Предстоящие анализы:\n• Upcoming analysis');
+    expect(message).not.toContain('Scheduling details stay out of the reminder line.');
   });
 
   it('sends expiry notices within the 14-day window only to the applicable patient', async () => {
@@ -156,7 +190,12 @@ describe('NotificationSchedulerService', () => {
     const { service, deliveries, telegram } = setup([], [result]);
     await service.sendExpiringResultReminders(new Date('2027-01-04T07:00:00.000Z'));
     expect(deliveries.insert).toHaveBeenCalledTimes(1);
-    expect(telegram.sendMessage).toHaveBeenCalledWith('101', expect.stringContaining('14 дн.'));
+    expect(telegram.sendMessage).toHaveBeenCalledWith(
+      '101',
+      expect.stringContaining(
+        'Напоминание об истечении срока результата:\n• CBC\nЧерез 14 дн. истекает срок действия результата.\nДата результата: 2026-10-20\nДата истечения срока: 2027-01-18',
+      ),
+    );
     expect(telegram.sendMessage).not.toHaveBeenCalledWith('202', expect.any(String));
   });
 

@@ -188,7 +188,7 @@ test('start preparation, interpret a pending upload once, confirm it and browse 
 
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Основная навигация' })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Начать подготовку к стимуляции' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Начать подготовку к стимуляции' })).toBeVisible();
   await page.getByRole('button', { name: 'Начать подготовку' }).click();
   await expect(page.getByRole('navigation', { name: 'Основная навигация' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Загрузить анализ' })).toBeVisible();
@@ -724,6 +724,8 @@ for (const role of ['wife', 'husband'] as const) {
             },
           },
         });
+      if (url.pathname.endsWith('/records/partner-file/download'))
+        return route.fulfill({ body: 'synthetic partner file' });
       if (url.pathname.endsWith('/interpret')) {
         interpretationCalls += 1;
         return route.fulfill({ status: 201, json: {} });
@@ -744,9 +746,19 @@ for (const role of ['wife', 'husband'] as const) {
     await expect(page.getByRole('button', { name: sharedRequirement.name })).toBeVisible();
     await expect(page.getByRole('button', { name: visiblePartnerRequirement.name })).toHaveCount(0);
     const ownFile = page.locator('.unmatched-file');
+    await expect(ownFile).toHaveCount(0);
+    await page.getByRole('button', { name: 'Показать' }).click();
     await expect(ownFile).toHaveCount(1);
     await expect(ownFile).toContainText('own-unmatched.pdf');
+    const search = page.getByLabel('Поиск по названию');
+    await search.fill('own-');
+    await expect(ownFile).toHaveCount(1);
+    await search.fill('zz');
+    await expect(ownFile).toHaveCount(0);
+    await page.getByRole('button', { name: 'Очистить поиск' }).click();
+    await expect(ownFile).toHaveCount(1);
     await tabs.getByRole('button', { name: 'Анализы партнёра' }).click();
+    await expect(search).toHaveValue('');
     await expect(page.getByRole('button', { name: visiblePartnerRequirement.name })).toBeVisible();
     await expect(page.getByRole('button', { name: sharedRequirement.name })).toBeVisible();
     await expect(page.getByRole('button', { name: visibleOwnRequirement.name })).toHaveCount(0);
@@ -754,6 +766,11 @@ for (const role of ['wife', 'husband'] as const) {
     await expect(partnerFile).toHaveCount(1);
     await expect(partnerFile).toContainText('partner-unmatched.pdf');
     await expect(partnerFile.getByRole('button', { name: 'Назначить' })).toHaveCount(0);
+    const [partnerDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      partnerFile.getByRole('link', { name: 'Скачать файл partner-unmatched.pdf' }).click(),
+    ]);
+    expect(partnerDownload.suggestedFilename()).toBe('partner-unmatched.pdf');
     await tabs.getByRole('button', { name: 'Мои анализы' }).click();
     await page.locator('.unmatched-file').getByRole('button', { name: 'Назначить' }).click();
     const assignment = page.getByRole('dialog');

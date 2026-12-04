@@ -226,6 +226,8 @@ test.describe('responsive Telegram screens and workflows', () => {
       await tabs.getByRole('button', { name: 'Анализы партнёра' }).click();
       await expect(page.locator('.unmatched-file')).toHaveCount(0);
       await tabs.getByRole('button', { name: 'Мои анализы' }).click();
+      await expect(page.locator('.unmatched-file')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Показать' }).click();
       const unmatchedFile = page.locator('.unmatched-file');
       await expect(unmatchedFile).toHaveCount(1);
       await expect(
