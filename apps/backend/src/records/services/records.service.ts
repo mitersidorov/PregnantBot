@@ -129,10 +129,13 @@ export class RecordsService {
     return this.storage.createDownloadUrl(file.objectKey, file.originalName, file.contentType);
   }
   async sendToTelegram(id: string, userId: number): Promise<{ mode: 'document' | 'link' }> {
-    const file = await this.file(id);
+    const file = await this.files.findOne({ where: { id }, relations: { results: { requirements: true } } });
+    if (!file) throw new NotFoundException('File not found');
     const chatId = String(userId);
     if (!this.telegram) throw new ServiceUnavailableException('Telegram notifications are not configured.');
     const telegramDocumentLimit = 50 * 1024 * 1024;
+    const title = `Название: ${analysisTitle(file)}`;
+    await this.telegram.sendMessage(chatId, title);
 
     if (file.byteSize <= telegramDocumentLimit) {
       try {
@@ -152,7 +155,7 @@ export class RecordsService {
     if (!/^https:\/\//i.test(url)) {
       throw new ServiceUnavailableException('A private HTTPS link for this file is not available.');
     }
-    await this.telegram.sendMessage(chatId, `Файл анализа «${file.originalName}»:\n${url}`);
+    await this.telegram.sendMessage(chatId, `Ссылка на файл:\n${url}`);
     return { mode: 'link' };
   }
   async archive(): Promise<PassThrough> {
@@ -417,4 +420,30 @@ export class RecordsService {
       throw new ForbiddenException('Only the user who uploaded this document can interpret or confirm it.');
     }
   }
+}
+
+function analysisTitle(file: MedicalFile): string {
+  const names = new Set<string>();
+  const results = [...(file.results ?? [])].sort((left, right) => right.versionNumber - left.versionNumber);
+  for (const result of results) {
+    const linkedNames = (result.requirements ?? []).map(({ name }) => name);
+    if (linkedNames.some((name) => name?.trim())) {
+      linkedNames.forEach((name) => addTitle(names, name));
+      continue;
+    }
+    for (const finding of result.extractedFindings ?? []) addTitle(names, finding.testName);
+    addTitle(names, result.testName);
+  }
+  if (names.size > 0) return [...names].join(', ');
+
+  const fallback = file.originalName
+    .replace(/\.[^.]+$/, '')
+    .replace(/[._-]+/g, ' ')
+    .trim();
+  return fallback || 'Документ без распознанного названия';
+}
+
+function addTitle(names: Set<string>, value: string | null | undefined): void {
+  const title = value?.trim();
+  if (title) names.add(title);
 }
