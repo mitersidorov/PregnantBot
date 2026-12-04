@@ -132,4 +132,21 @@ export class PregnantBotApi {
       responseType: 'blob',
     });
   }
+  downloadUrl(id: string): Observable<{ url: string; expiresIn: number }> {
+    return this.http.get<{ url: string; expiresIn: number }>(
+      `/api/records/${encodeURIComponent(id)}/download-url`,
+      this.options(),
+    );
+  }
+  updateResultDate(
+    id: string,
+    resultDate: string | null,
+    findingDates?: { findingIndex: number; resultDate: string | null }[],
+  ): Observable<MedicalResult> {
+    return this.http.patch<MedicalResult>(
+      `/api/records/results/${encodeURIComponent(id)}/date`,
+      { resultDate, ...(findingDates ? { findingDates } : {}) },
+      this.options(),
+    );
+  }
 }

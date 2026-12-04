@@ -180,7 +180,17 @@ describe('InterpretationService', () => {
             properties: {
               findings: {
                 type: 'array',
-                items: { required: ['testName', 'resultDate', 'summary', 'pageNumber', 'requirementIds'] },
+                items: {
+                  required: [
+                    'testName',
+                    'collectionDate',
+                    'issueDate',
+                    'resultDate',
+                    'summary',
+                    'pageNumber',
+                    'requirementIds',
+                  ],
+                },
               },
             },
             required: ['findings'],

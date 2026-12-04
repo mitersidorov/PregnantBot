@@ -119,14 +119,17 @@ export class S3StorageService {
     }
   }
 
-  async createDownloadUrl(key: string, fileName: string): Promise<string> {
+  async createDownloadUrl(key: string, fileName: string, contentType = 'application/octet-stream'): Promise<string> {
     try {
+      const safeName = fileName.replace(/[\\/\r\n]/g, '_').slice(0, 255);
+      const asciiName = safeName.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
       return await getSignedUrl(
         this.s3Client,
         new GetObjectCommand({
           Bucket: this.bucket,
           Key: key,
-          ResponseContentDisposition: `attachment; filename="${fileName.replace(/["\\\r\n]/g, '_')}"`,
+          ResponseContentType: contentType,
+          ResponseContentDisposition: `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`,
         }),
         { expiresIn: 60 },
       );

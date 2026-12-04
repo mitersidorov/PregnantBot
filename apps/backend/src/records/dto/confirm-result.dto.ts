@@ -25,6 +25,16 @@ export class ConfirmResultFindingDto {
   @IsDateString()
   resultDate: string | null;
 
+  @ApiProperty({ nullable: true, format: 'date' })
+  @IsOptional()
+  @IsDateString()
+  collectionDate: string | null;
+
+  @ApiProperty({ nullable: true, format: 'date' })
+  @IsOptional()
+  @IsDateString()
+  issueDate: string | null;
+
   @ApiProperty({ nullable: true })
   @IsOptional()
   @IsString()

@@ -22,6 +22,7 @@ import { InterpretationService } from './interpretation.service';
 import { requirementMatchesFinding } from './checklist-finding-matcher';
 import type { UploadedMedicalFile } from '../types/uploaded-medical-file.interface';
 import type { ChecklistMatchedFinding, ExtractedFinding } from '../types/extracted-finding.interface';
+import type { UpdateResultDateDto } from '../dto/update-result-date.dto';
 
 @Injectable()
 export class RecordsService {
@@ -76,6 +77,10 @@ export class RecordsService {
             versionNumber: 1,
             testName: null,
             resultDate: null,
+            collectionDate: null,
+            issueDate: null,
+            legacyResultDate: null,
+            legacyExtractedFindingDates: null,
             summary: null,
             normality: null,
             interpretationStatus: 'pending',
@@ -112,6 +117,9 @@ export class RecordsService {
     const file = await this.file(id);
     const stream = await this.storage.downloadFileStream(file.objectKey);
     return { file, stream };
+  }
+  async downloadUrl(file: MedicalFile): Promise<string> {
+    return this.storage.createDownloadUrl(file.objectKey, file.originalName, file.contentType);
   }
   async archive(): Promise<PassThrough> {
     const files = await this.files.find({ order: { uploadedAt: 'ASC' } });
@@ -189,6 +197,8 @@ export class RecordsService {
       }));
       result.testName = proposal.testName;
       result.resultDate = proposal.resultDate;
+      result.collectionDate = proposal.collectionDate ?? null;
+      result.issueDate = proposal.issueDate ?? null;
       result.summary = proposal.summary;
       result.extractedFindings =
         extractedFindings.length > 0
@@ -196,6 +206,8 @@ export class RecordsService {
           : [
               {
                 testName: proposal.testName,
+                collectionDate: proposal.collectionDate ?? null,
+                issueDate: proposal.issueDate ?? null,
                 resultDate: proposal.resultDate,
                 summary: proposal.summary,
                 pageNumber: null,
@@ -252,6 +264,8 @@ export class RecordsService {
         findings = [
           {
             testName: input.testName ?? result.testName,
+            collectionDate: result.collectionDate,
+            issueDate: result.issueDate,
             resultDate: input.resultDate ?? result.resultDate,
             summary: input.summary ?? result.summary,
             pageNumber: null,
@@ -311,6 +325,56 @@ export class RecordsService {
       result.interpretationStatus = 'confirmed';
       const saved = await results.save(result);
       await this.checklist.applyConfirmedResult(manager, saved, requirements);
+      return saved;
+    });
+  }
+  async updateDate(
+    id: string,
+    input: UpdateResultDateDto,
+    userId: number,
+    role: 'wife' | 'husband',
+  ): Promise<MedicalResult> {
+    void role;
+    return this.dataSource.transaction(async (manager) => {
+      const result = await manager.getRepository(MedicalResult).findOne({
+        where: { id },
+        relations: { requirements: true },
+      });
+      if (!result) throw new NotFoundException('Result not found');
+      const file = await manager.getRepository(MedicalFile).findOneBy({ id: result.fileId });
+      if (!file) throw new NotFoundException('File not found');
+      this.assertOwner(file, userId);
+      if (result.supersededBy) throw new ConflictException('A superseded result version cannot be changed.');
+      if (result.interpretationStatus === 'pending')
+        throw new ConflictException('Interpret the result before setting its date.');
+
+      const findings = [...(result.extractedFindings ?? [])];
+      const distinctDates = new Set(findings.map((finding) => finding.resultDate).filter(Boolean));
+      if (distinctDates.size > 1 && !input.findingDates) {
+        throw new BadRequestException('This result has finding-specific dates; provide findingDates explicitly.');
+      }
+      if (input.findingDates) {
+        const seen = new Set<number>();
+        for (const item of input.findingDates) {
+          if (seen.has(item.findingIndex) || !findings[item.findingIndex])
+            throw new BadRequestException('Each findingDates index must identify one finding exactly once.');
+          seen.add(item.findingIndex);
+          findings[item.findingIndex] = { ...findings[item.findingIndex], resultDate: item.resultDate };
+        }
+        result.extractedFindings = findings;
+      } else if (findings.length > 0) {
+        result.extractedFindings = findings.map((finding) => ({ ...finding, resultDate: input.resultDate }));
+      }
+      const effectiveFindingDates = findings.map((finding) => finding.resultDate).filter(Boolean);
+      const commonDate = new Set(effectiveFindingDates).size <= 1 ? (effectiveFindingDates[0] ?? null) : null;
+      result.resultDate = input.findingDates ? commonDate : input.resultDate;
+      result.collectionDate = result.resultDate;
+      result.issueDate = null;
+      const saved = await manager.getRepository(MedicalResult).save(result);
+      if (saved.interpretationStatus === 'confirmed') {
+        await this.checklist.resetActiveProgressForResult(manager, saved.id);
+        await this.checklist.applyConfirmedResult(manager, saved, saved.requirements ?? []);
+      }
       return saved;
     });
   }

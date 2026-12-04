@@ -8,6 +8,10 @@ interface TelegramWebApp {
   ready?: () => void;
   expand?: () => void;
   colorScheme?: 'light' | 'dark';
+  downloadFile?: (
+    params: { url: string; file_name: string },
+    callback: (downloaded: boolean) => void,
+  ) => void;
 }
 
 declare global {
@@ -30,6 +34,12 @@ export class TelegramApiService {
   private authenticatedUserId?: string;
 
   readonly isTelegramWebApp = Boolean(this.webApp?.initData);
+
+  downloadFile(url: string, fileName: string, callback: (downloaded: boolean) => void): boolean {
+    if (!this.webApp?.downloadFile) return false;
+    this.webApp.downloadFile({ url, file_name: fileName }, callback);
+    return true;
+  }
 
   constructor() {
     this.webApp?.ready?.();
