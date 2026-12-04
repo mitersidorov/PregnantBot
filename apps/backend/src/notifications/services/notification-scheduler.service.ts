@@ -63,19 +63,12 @@ export class NotificationSchedulerService {
           const dueDate = dueDateFor(cycle.startDate, item.requirement);
           return dueDate === null || dueDate >= weekStart;
         });
-        const formatLine = (item: (typeof outstanding)[number]) => {
-          const hint = item.requirement.description ? ` — ${item.requirement.description}` : '';
-          return `• ${item.requirement.name}${hint}`;
-        };
+        const formatRequirement = (item: (typeof outstanding)[number]) => `• ${item.requirement.name}`;
         const message = [
           'Напоминание по протоколу на следующую неделю:',
           `цикл от ${startDate}`,
-          ...(overdue.length > 0
-            ? ['Также остались просроченные пункты по дням цикла:', ...overdue.map(formatLine)]
-            : []),
-          ...(upcoming.length > 0
-            ? ['Пункты, срок которых наступит на следующей неделе:', ...upcoming.map(formatLine)]
-            : []),
+          ...(overdue.length > 0 ? ['Просроченные анализы:', ...overdue.map(formatRequirement)] : []),
+          ...(upcoming.length > 0 ? ['Предстоящие анализы:', ...upcoming.map(formatRequirement)] : []),
           'Если пункт уже выполнен, загрузите результат в веб-приложение и подтвердите распознавание.',
         ].join('\n');
         await this.deliverOnce(
@@ -123,7 +116,13 @@ export class NotificationSchedulerService {
           if (!recipientId) continue;
           const finding = findingForRequirement(result, requirement.id);
           const testName = finding?.testName || result.testName || requirement.name;
-          const message = `Через ${remainingDays} дн. истекает срок действия результата «${testName}». Дата результата: ${resultDate}; срок действия до ${expiresOn}.`;
+          const message = [
+            'Напоминание об истечении срока результата:',
+            `• ${testName}`,
+            `Через ${remainingDays} дн. истекает срок действия результата.`,
+            `Дата результата: ${resultDate}`,
+            `Дата истечения срока: ${expiresOn}`,
+          ].join('\n');
           await this.deliverOnce(
             `expiry:${recipientId}:${result.id}:${requirement.id}:${expiresOn}`,
             recipientId,

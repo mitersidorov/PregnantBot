@@ -303,17 +303,40 @@ type RequirementOption = {
           <button
             type="button"
             [attr.aria-pressed]="ownerFilter() === 'mine'"
-            (click)="ownerFilter.set('mine')"
+            (click)="setOwnerFilter('mine')"
           >
             Мои анализы
           </button>
           <button
             type="button"
             [attr.aria-pressed]="ownerFilter() === 'partner'"
-            (click)="ownerFilter.set('partner')"
+            (click)="setOwnerFilter('partner')"
           >
             Анализы партнёра
           </button>
+        </div>
+        <div class="records-search">
+          <label for="records-search-input">Поиск по названию</label>
+          <div class="records-search-control">
+            <input
+              id="records-search-input"
+              type="search"
+              [value]="searchQuery()"
+              (input)="setSearchQuery($event)"
+              autocomplete="off"
+              placeholder="Например, общий анализ крови"
+            />
+            @if (searchQuery()) {
+              <button
+                class="search-clear"
+                type="button"
+                aria-label="Очистить поиск"
+                (click)="clearSearch()"
+              >
+                ×
+              </button>
+            }
+          </div>
         </div>
         @if (requirementOptions().length > 0) {
           <ul class="analysis-checklist">
@@ -381,28 +404,38 @@ type RequirementOption = {
         @if (unmatchedResults().length > 0) {
           <section class="unmatched">
             <h2>Не учтены</h2>
-            <ul class="records-list">
-              @for (entry of unmatchedResults(); track entry.result.id) {
-                <li class="unmatched-file">
-                  <a
-                    href="#"
-                    [attr.aria-label]="'Скачать файл ' + entry.file.originalName"
-                    (click)="downloadFile($event, entry.file.id, entry.file.originalName)"
-                    >{{ entry.file.originalName }}</a
-                  >
-                  @if (canManage(entry.file)) {
-                    <button
-                      class="secondary-button assign-button"
-                      type="button"
-                      [disabled]="!patientRole()"
-                      (click)="openAssignment(entry.result, entry.file.uploadedBy)"
+            <button
+              class="unmatched-toggle"
+              type="button"
+              [attr.aria-expanded]="unmatchedExpanded()"
+              (click)="unmatchedExpanded.update((expanded) => !expanded)"
+            >
+              {{ unmatchedExpanded() ? 'Скрыть' : 'Показать' }}
+            </button>
+            @if (unmatchedExpanded()) {
+              <ul class="records-list">
+                @for (entry of unmatchedResults(); track entry.result.id) {
+                  <li class="unmatched-file">
+                    <a
+                      href="#"
+                      [attr.aria-label]="'Скачать файл ' + entry.file.originalName"
+                      (click)="downloadFile($event, entry.file.id, entry.file.originalName)"
+                      >{{ entry.file.originalName }}</a
                     >
-                      Назначить
-                    </button>
-                  }
-                </li>
-              }
-            </ul>
+                    @if (canManage(entry.file)) {
+                      <button
+                        class="secondary-button assign-button"
+                        type="button"
+                        [disabled]="!patientRole()"
+                        (click)="openAssignment(entry.result, entry.file.uploadedBy)"
+                      >
+                        Назначить
+                      </button>
+                    }
+                  </li>
+                }
+              </ul>
+            }
           </section>
         }
         <section class="records-footer" aria-labelledby="preparation-title">
@@ -891,6 +924,40 @@ type RequirementOption = {
         color: #293a34;
         border-bottom-color: #527365;
       }
+      .records-search {
+        display: grid;
+        gap: 6px;
+        margin: 16px 0 22px;
+      }
+      .records-search label {
+        color: #77827d;
+        font-size: 13px;
+      }
+      .records-search-control {
+        position: relative;
+      }
+      .records-search input {
+        width: 100%;
+        min-height: 44px;
+        box-sizing: border-box;
+        padding: 10px 42px 10px 12px;
+        border: 1px solid #b9c9c0;
+        border-radius: 6px;
+        color: #293a34;
+        background: #fff;
+      }
+      .search-clear {
+        position: absolute;
+        top: 3px;
+        right: 3px;
+        min-width: 38px;
+        min-height: 38px;
+        padding: 0;
+        background: transparent;
+        color: #527365;
+        font-size: 24px;
+        line-height: 1;
+      }
       button {
         min-height: 44px;
         background: #527365;
@@ -1003,6 +1070,14 @@ type RequirementOption = {
       .unmatched h2 {
         font-size: 20px;
         font-weight: 500;
+        margin-bottom: 8px;
+      }
+      .unmatched-toggle {
+        min-height: 36px;
+        padding: 6px 0;
+        background: transparent;
+        color: #527365;
+        font-size: 14px;
       }
       .unmatched-file {
         display: flex;
@@ -1274,7 +1349,9 @@ export class WorkspacePage implements OnInit {
   readonly selectedFindingRequirements = signal<Record<string, Record<number, string[]>>>({});
   readonly spermogramNormality = signal<Record<string, 'normal' | 'abnormal' | undefined>>({});
   readonly ownerFilter = signal<'mine' | 'partner'>('mine');
+  readonly searchQuery = signal('');
   readonly expandedRequirements = signal<Record<string, boolean>>({});
+  readonly unmatchedExpanded = signal(false);
   readonly modal = signal<'attempts' | 'assignment' | null>(null);
   readonly assignmentResult = signal<MedicalResult | undefined>(undefined);
   readonly assignmentOwnerId = signal<string | undefined>(undefined);
@@ -1625,6 +1702,24 @@ export class WorkspacePage implements OnInit {
     const mine = file.uploadedBy === userId;
     return this.ownerFilter() === 'mine' ? mine : !mine;
   }
+  setOwnerFilter(filter: 'mine' | 'partner'): void {
+    this.ownerFilter.set(filter);
+    this.clearSearch();
+  }
+  setSearchQuery(event: Event): void {
+    this.searchQuery.set((event.target as HTMLInputElement).value);
+  }
+  clearSearch(): void {
+    this.searchQuery.set('');
+  }
+  private searchTerm(): string {
+    const query = this.searchQuery().trim().toLocaleLowerCase();
+    return query.length >= 2 ? query : '';
+  }
+  private matchesSearch(value: string | null | undefined): boolean {
+    const term = this.searchTerm();
+    return !term || (value ?? '').toLocaleLowerCase().includes(term);
+  }
   visibleRequirementOptions() {
     const role = this.patientRole();
     if (!role) return [];
@@ -1634,6 +1729,7 @@ export class WorkspacePage implements OnInit {
         (option) =>
           option.patientApplicability === visibleRole || option.patientApplicability === 'both',
       )
+      .filter((option) => this.matchesSearch(option.name))
       .sort((left, right) => {
         if (left.validityDays === null) return right.validityDays === null ? 0 : -1;
         if (right.validityDays === null) return 1;
@@ -1822,6 +1918,10 @@ export class WorkspacePage implements OnInit {
                 this.requirementOptions().some((option) => option.id === requirement.id),
               )
             ),
+        )
+        .filter(
+          (result) =>
+            this.matchesSearch(result.testName) || this.matchesSearch(file.originalName),
         )
         .map((result) => ({ file, result })),
     );
@@ -2130,8 +2230,12 @@ export class WorkspacePage implements OnInit {
     const u = URL.createObjectURL(b);
     const a = document.createElement('a');
     a.href = u;
-    a.download = n;
+    a.download = n || 'analysis';
+    a.style.display = 'none';
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(u);
+    a.remove();
+    // Mobile browsers may start consuming the object URL after the click returns.
+    setTimeout(() => URL.revokeObjectURL(u), 1000);
   }
 }
