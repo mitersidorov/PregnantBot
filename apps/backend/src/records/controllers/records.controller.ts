@@ -91,9 +91,17 @@ export class RecordsController {
   @Post(':id/send')
   @HttpCode(200)
   @ApiOperation({ summary: 'Send one authorized file to the authenticated user in a private Telegram chat.' })
-  @ApiResponse({ status: 200, description: 'Telegram Bot API confirmed delivery.', type: TelegramFileDeliveryResponseDto })
+  @ApiResponse({
+    status: 200,
+    description: 'Telegram Bot API confirmed delivery.',
+    type: TelegramFileDeliveryResponseDto,
+  })
   @ApiResponse({ status: 409, description: 'The bot cannot message this Telegram chat.', type: ErrorResponseDto })
-  @ApiResponse({ status: 503, description: 'Telegram delivery or private-link generation failed.', type: ErrorResponseDto })
+  @ApiResponse({
+    status: 503,
+    description: 'Telegram delivery or private-link generation failed.',
+    type: ErrorResponseDto,
+  })
   send(@Param('id') id: string, @Req() request: AuthorizedRequest) {
     return this.service.sendToTelegram(id, request.telegramUser.id);
   }
