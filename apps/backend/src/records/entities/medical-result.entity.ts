@@ -11,6 +11,11 @@ export class MedicalResult {
   @Column({ name: 'version_number', type: 'int' }) versionNumber: number;
   @Column({ name: 'test_name', type: 'varchar', length: 255, nullable: true }) testName: string | null;
   @Column({ name: 'result_date', type: 'date', nullable: true }) resultDate: string | null;
+  @Column({ name: 'collection_date', type: 'date', nullable: true }) collectionDate: string | null;
+  @Column({ name: 'issue_date', type: 'date', nullable: true }) issueDate: string | null;
+  @Column({ name: 'legacy_result_date', type: 'date', nullable: true }) legacyResultDate: string | null;
+  @Column({ name: 'legacy_extracted_finding_dates', type: 'json', nullable: true })
+  legacyExtractedFindingDates: string[] | null;
   @Column({ type: 'text', nullable: true }) summary: string | null;
   @Column({ name: 'extracted_findings', type: 'json', nullable: true }) extractedFindings: ExtractedFinding[] | null;
   @Column({ type: 'varchar', length: 20, nullable: true }) normality: 'normal' | 'abnormal' | null;

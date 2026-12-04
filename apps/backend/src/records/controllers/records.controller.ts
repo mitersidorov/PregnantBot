@@ -1,10 +1,23 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Res, UploadedFile, UseInterceptors, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Res,
+  UploadedFile,
+  UseInterceptors,
+  Req,
+} from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiProduces, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
 import type { Response } from 'express';
 import type { AuthorizedRequest } from '../../auth/guards/telegram-init-data.guard';
 import { ConfirmResultDto } from '../dto/confirm-result.dto';
+import { UpdateResultDateDto } from '../dto/update-result-date.dto';
 import { RecordsService } from '../services/records.service';
 import type { UploadedMedicalFile } from '../types/uploaded-medical-file.interface';
 import { ErrorResponseDto } from '../../common/error/error-response.dto';
@@ -90,6 +103,13 @@ export class RecordsController {
     });
     return stream.pipe(response);
   }
+  @Get(':id/download-url')
+  @ApiOperation({ summary: 'Issue a 60-second authenticated S3 URL for one private file.' })
+  @ApiResponse({ status: 200, description: 'Short-lived URL; API key and Telegram initData are not part of the URL.' })
+  async downloadUrl(@Param('id') id: string) {
+    const file = await this.service.file(id);
+    return { url: await this.service.downloadUrl(file), expiresIn: 60 };
+  }
   @Post('results/:id/interpret')
   @ThrottleRoute(5, 60000)
   @HttpCode(200)
@@ -117,5 +137,11 @@ export class RecordsController {
   })
   confirm(@Param('id') id: string, @Body() dto: ConfirmResultDto, @Req() request: AuthorizedRequest) {
     return this.service.confirm(id, dto, request.telegramUser.id, request.patientRole);
+  }
+  @Patch('results/:id/date')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Set or clear the effective date of an existing result.' })
+  updateDate(@Param('id') id: string, @Body() dto: UpdateResultDateDto, @Req() request: AuthorizedRequest) {
+    return this.service.updateDate(id, dto, request.telegramUser.id, request.patientRole);
   }
 }

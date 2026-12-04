@@ -12,6 +12,10 @@ export class MedicalResultResponseDto {
   @ApiProperty({ example: 1 }) versionNumber: number;
   @ApiProperty({ nullable: true }) testName: string | null;
   @ApiProperty({ nullable: true, format: 'date' }) resultDate: string | null;
+  @ApiProperty({ nullable: true, format: 'date', description: 'AI-extracted specimen collection date.' })
+  collectionDate: string | null;
+  @ApiProperty({ nullable: true, format: 'date', description: 'AI-extracted report issue date.' })
+  issueDate: string | null;
   @ApiProperty({ nullable: true }) summary: string | null;
   @ApiProperty({ type: 'array', items: { type: 'object' }, nullable: true }) extractedFindings:
     ExtractedFinding[] | null;

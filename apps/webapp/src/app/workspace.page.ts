@@ -157,14 +157,25 @@ type RequirementOption = {
                                 @if (patientRole()) {
                                   Для {{ analysisPatientLabel() }}
                                 }
-                                @if (group.finding.resultDate || uploadProposal()?.resultDate) {
+                                @if (uploadDateForFinding(group.index); as findingDate) {
                                   · Дата:
-                                  {{
-                                    group.finding.resultDate || uploadProposal()?.resultDate
-                                      | date: 'dd.MM.yyyy'
-                                  }}
+                                  {{ findingDate | date: 'dd.MM.yyyy' }}
                                 } @else {
-                                  · Дата не указана
+                                  ·
+                                  <button
+                                    class="date-button"
+                                    type="button"
+                                    (click)="openDatePicker(uploadDateInput)"
+                                  >
+                                    Указать дату сдачи
+                                  </button>
+                                  <input
+                                    #uploadDateInput
+                                    class="date-picker-hidden"
+                                    type="date"
+                                    [attr.aria-label]="'Дата сдачи: ' + (group.finding.testName || 'анализа')"
+                                    (change)="setUploadFindingDate(group.index, $event)"
+                                  />
                                 }
                                 @if (group.finding.pageNumber) {
                                   · Страница {{ group.finding.pageNumber }}
@@ -360,11 +371,24 @@ type RequirementOption = {
                       >{{ entry.file.originalName }}</a
                     >
                     <small>
-                      Сдан
-                      {{
-                        resultDateForRequirement(entry.result, item.id) || entry.file.uploadedAt
-                          | date: 'dd.MM.yyyy'
-                      }}
+                      @if (resultDateForRequirement(entry.result, item.id); as resultDate) {
+                        Сдан {{ resultDate | date: 'dd.MM.yyyy' }}
+                      } @else {
+                        <button
+                          class="date-button"
+                          type="button"
+                          (click)="openDatePicker(resultDateInput)"
+                        >
+                          Указать дату сдачи
+                        </button>
+                        <input
+                          #resultDateInput
+                          class="date-picker-hidden"
+                          type="date"
+                          [attr.aria-label]="'Дата сдачи: ' + entry.file.originalName"
+                          (change)="saveResultDate(entry.result, item.id, $event)"
+                        />
+                      }
                       · {{ ownerLabel(entry.file) }} ·
                       @if (validUntil(entry.result, item.id); as expiry) {
                         годен до {{ expiry | date: 'dd.MM.yyyy' }}
@@ -734,6 +758,39 @@ type RequirementOption = {
         margin-top: 6px;
         color: #344b40;
         font-weight: 600;
+      }
+      .date-button {
+        display: inline-block;
+        margin: 0;
+        box-sizing: border-box;
+        width: fit-content;
+        height: 30px;
+        min-height: 30px;
+        padding: 3px 7px;
+        border: 1px solid #a6c8ad;
+        border-radius: 5px;
+        background: #fff;
+        color: #2d6b49;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .date-button:focus-visible { outline: 2px solid #2d6b49; outline-offset: 2px; }
+      .date-picker-hidden {
+        position: fixed;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .analysis-checklist input.date-picker-hidden {
+        width: 1px;
+        height: 1px;
+        min-height: 1px;
+        padding: 0;
+        border: 0;
+        opacity: 0;
       }
       .checklist-matches {
         margin-top: 10px;
@@ -1272,6 +1329,7 @@ export class WorkspacePage implements OnInit {
   readonly requirementOptions = signal<RequirementOption[]>([]);
   readonly selectedRequirements = signal<Record<string, string[]>>({});
   readonly selectedFindingRequirements = signal<Record<string, Record<number, string[]>>>({});
+  readonly uploadFindingDates = signal<Record<string, Record<number, string>>>({});
   readonly spermogramNormality = signal<Record<string, 'normal' | 'abnormal' | undefined>>({});
   readonly ownerFilter = signal<'mine' | 'partner'>('mine');
   readonly expandedRequirements = signal<Record<string, boolean>>({});
@@ -1950,6 +2008,33 @@ export class WorkspacePage implements OnInit {
       };
     });
   }
+  uploadDateForFinding(findingIndex: number): string | undefined {
+    const result = this.uploadProposal();
+    if (!result) return undefined;
+    return (
+      this.uploadFindingDates()[result.id]?.[findingIndex] ??
+      result.matchedFindings?.find((finding) => finding.findingIndex === findingIndex)?.resultDate ??
+      result.extractedFindings?.[findingIndex]?.resultDate ??
+      result.resultDate
+    );
+  }
+  openDatePicker(input: HTMLInputElement): void {
+    try {
+      if (input.showPicker) input.showPicker();
+      else input.click();
+    } catch {
+      input.click();
+    }
+  }
+  setUploadFindingDate(findingIndex: number, event: Event): void {
+    const result = this.uploadProposal();
+    const value = (event.target as HTMLInputElement).value;
+    if (!result || !value) return;
+    this.uploadFindingDates.update((dates) => ({
+      ...dates,
+      [result.id]: { ...dates[result.id], [findingIndex]: value },
+    }));
+  }
   uploadOptionLabel(
     group: { finding: ExtractedFinding; options: RequirementOption[] },
     option: RequirementOption,
@@ -2039,13 +2124,16 @@ export class WorkspacePage implements OnInit {
           ]
     ).map((finding, index) => ({
       ...finding,
+      resultDate: this.uploadDateForFinding(index) ?? null,
       requirementIds: this.selectedForFinding(result.id, index),
     }));
+    const selectedDates = extractedFindings.map((finding) => finding.resultDate).filter(Boolean);
+    const commonDate = new Set(selectedDates).size === 1 ? selectedDates[0] : undefined;
     this.busy.set(true);
     this.api
       .confirm(
         result.id,
-        result,
+        commonDate ? { ...result, resultDate: commonDate } : result,
         selected,
         selected.includes(ID(38)) ? this.spermogramNormality()[result.id] : undefined,
         extractedFindings,
@@ -2064,6 +2152,7 @@ export class WorkspacePage implements OnInit {
     this.previewUrl.set(undefined);
     this.selectedFile.set(undefined);
     this.uploadProposal.set(undefined);
+    this.uploadFindingDates.set({});
     this.uploadPhase.set('form');
     this.busy.set(false);
     const input = document.getElementById('file') as HTMLInputElement | null;
@@ -2120,11 +2209,51 @@ export class WorkspacePage implements OnInit {
       error: (e) => this.fail(e),
     });
   }
+  saveResultDate(result: MedicalResult, requirementId: string, event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    if (!value) return;
+    const findingIndex = (result.extractedFindings ?? []).findIndex((finding) =>
+      finding.requirementIds?.includes(requirementId),
+    );
+    this.busy.set(true);
+    this.api
+      .updateResultDate(
+        result.id,
+        findingIndex >= 0 ? null : value,
+        findingIndex >= 0 ? [{ findingIndex, resultDate: value }] : undefined,
+      )
+      .subscribe({
+        next: (updated) => {
+          this.busy.set(false);
+          this.records.update((records) =>
+            records.map((file) => ({
+              ...file,
+              results: file.results?.map((entry) => (entry.id === updated.id ? updated : entry)),
+            })),
+          );
+          this.showToast('Дата сдачи сохранена.', 'success');
+        },
+        error: (error) => this.fail(error),
+      });
+  }
   downloadFile(event: MouseEvent, id: string, name: string) {
     event.preventDefault();
-    this.api
-      .download(id)
-      .subscribe({ next: (b) => this.save(b, name), error: (e) => this.fail(e) });
+    if (this.telegram.isTelegramWebApp) {
+      this.api.downloadUrl(id).subscribe({
+        next: ({ url }) => {
+          const handled = this.telegram.downloadFile(url, name, (downloaded) => {
+            if (!downloaded) this.downloadInBrowser(id, name);
+          });
+          if (!handled) this.downloadInBrowser(id, name);
+        },
+        error: (e) => this.fail(e),
+      });
+      return;
+    }
+    this.downloadInBrowser(id, name);
+  }
+  private downloadInBrowser(id: string, name: string) {
+    this.api.download(id).subscribe({ next: (b) => this.save(b, name), error: (e) => this.fail(e) });
   }
   private save(b: Blob, n: string) {
     const u = URL.createObjectURL(b);
