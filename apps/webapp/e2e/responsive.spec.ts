@@ -119,8 +119,13 @@ test.describe('responsive Telegram screens and workflows', () => {
           confirmed = true;
           return route.fulfill({ json: { ...proposedResult, interpretationStatus: 'confirmed' } });
         }
-        if (url.pathname.endsWith('/records/file-a/download'))
-          return route.fulfill({ body: 'synthetic file' });
+        if (url.pathname.endsWith('/assign')) {
+          confirmedIds = [req.postDataJSON().requirementId];
+          confirmed = true;
+          return route.fulfill({ json: { ...proposedResult, interpretationStatus: 'confirmed' } });
+        }
+        if (url.pathname.endsWith('/records/file-a/send'))
+          return route.fulfill({ json: { mode: 'document' } });
         if (url.pathname.endsWith('/health'))
           return route.fulfill({ json: { appName: 'PregnantBot' } });
         return route.fulfill({ json: {} });
@@ -231,7 +236,7 @@ test.describe('responsive Telegram screens and workflows', () => {
       const unmatchedFile = page.locator('.unmatched-file');
       await expect(unmatchedFile).toHaveCount(1);
       await expect(
-        unmatchedFile.getByRole('link', { name: 'Скачать файл sample.pdf' }),
+        unmatchedFile.getByRole('link', { name: 'Отправить файл в чат с ботом: sample.pdf' }),
       ).toBeVisible();
       await expect(unmatchedFile.getByRole('button', { name: 'Назначить' })).toBeVisible();
       await expect(unmatchedFile.locator('button, a')).toHaveCount(2);
@@ -266,11 +271,8 @@ test.describe('responsive Telegram screens and workflows', () => {
       await expect(page.getByText('Анализ назначен.')).toBeVisible();
       expect(confirmedIds).toEqual([requirementId]);
       await page.getByRole('button', { name: /Биохимический анализ крови \(АЛТ\)/ }).click();
-      const [download] = await Promise.all([
-        page.waitForEvent('download'),
-        page.getByRole('link', { name: 'Скачать файл sample.pdf' }).click(),
-      ]);
-      expect(download.suggestedFilename()).toBe('sample.pdf');
+      await page.getByRole('link', { name: 'Отправить файл в чат с ботом: sample.pdf' }).click();
+      await expect(page.getByRole('heading', { name: 'Файл отправлен в чат с ботом' })).toBeVisible();
       await noOverflow();
     });
   }

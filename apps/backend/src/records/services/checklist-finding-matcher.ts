@@ -16,6 +16,9 @@ for (const [source, label] of Object.entries(CHECKLIST_TEST_NAME_LABELS)) {
 }
 
 const aliases: Record<string, string> = {
+  სპერმოგრამა: CHECKLIST_TEST_NAME_LABELS.Spermogram,
+  'Semen analysis': CHECKLIST_TEST_NAME_LABELS.Spermogram,
+  Спермограмма: CHECKLIST_TEST_NAME_LABELS.Spermogram,
   'Коагулограмма (ИНР)': CHECKLIST_TEST_NAME_LABELS.INR,
   'Коагулограмма (INR)': CHECKLIST_TEST_NAME_LABELS.INR,
   'Коагулограмма (МНО)': CHECKLIST_TEST_NAME_LABELS.INR,

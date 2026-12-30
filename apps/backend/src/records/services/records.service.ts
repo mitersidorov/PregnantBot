@@ -25,6 +25,7 @@ import { requirementMatchesFinding } from './checklist-finding-matcher';
 import type { UploadedMedicalFile } from '../types/uploaded-medical-file.interface';
 import type { ChecklistMatchedFinding, ExtractedFinding } from '../types/extracted-finding.interface';
 import type { UpdateResultDateDto } from '../dto/update-result-date.dto';
+import type { ConfirmResultDto } from '../dto/confirm-result.dto';
 import {
   TelegramAttachmentTooLargeError,
   TelegramNotificationService,
@@ -225,13 +226,17 @@ export class RecordsService {
         callerRequirements.map(({ id, name }) => ({ id, name })),
       );
       const allowedRequirementById = new Map(callerRequirements.map((requirement) => [requirement.id, requirement]));
-      const extractedFindings = (proposal.findings ?? []).map((finding) => ({
-        ...finding,
-        requirementIds: [...new Set(finding.requirementIds ?? [])].filter((requirementId) => {
+      const spermogram = callerRequirements.find(({ name }) => name === 'Spermogram');
+      const extractedFindings = (proposal.findings ?? []).map((finding) => {
+        const requirementIds = (finding.requirementIds ?? []).filter((requirementId) => {
           const requirement = allowedRequirementById.get(requirementId);
           return requirement !== undefined && requirementMatchesFinding(finding.testName, requirement.name);
-        }),
-      }));
+        });
+        if (spermogram && requirementMatchesFinding(finding.testName, spermogram.name)) {
+          requirementIds.push(spermogram.id);
+        }
+        return { ...finding, requirementIds: [...new Set(requirementIds)] };
+      });
       result.testName = proposal.testName;
       result.resultDate = proposal.resultDate;
       result.collectionDate = proposal.collectionDate ?? null;
@@ -253,7 +258,7 @@ export class RecordsService {
             ];
       result.interpretationStatus = 'proposed';
       result.modelVersion = this.interpretation.modelName;
-      result.promptVersion = '2';
+      result.promptVersion = '3';
       result.schemaVersion = '2';
       result.requirements = [];
       const saved = await results.save(result);
@@ -265,18 +270,18 @@ export class RecordsService {
       return { ...saved, matchedFindings };
     });
   }
-  async confirm(
+  confirm(id: string, input: ConfirmResultDto, userId: number, role: 'wife' | 'husband'): Promise<MedicalResult> {
+    return this.linkResult(id, input, userId, role, false);
+  }
+  assign(id: string, requirementId: string, userId: number, role: 'wife' | 'husband'): Promise<MedicalResult> {
+    return this.linkResult(id, { requirementIds: [requirementId] }, userId, role, true);
+  }
+  private async linkResult(
     id: string,
-    input: {
-      testName?: string;
-      resultDate?: string;
-      summary?: string;
-      extractedFindings?: ExtractedFinding[];
-      requirementIds: string[];
-      normality?: 'normal' | 'abnormal';
-    },
+    input: ConfirmResultDto,
     userId: number,
     role: 'wife' | 'husband',
+    manual: boolean,
   ): Promise<MedicalResult> {
     return this.dataSource.transaction(async (manager) => {
       const results = manager.getRepository(MedicalResult);
@@ -290,14 +295,26 @@ export class RecordsService {
       if (!file) throw new NotFoundException('File not found');
       this.assertOwner(file, userId);
       if (result.supersededBy) throw new ForbiddenException('A superseded result version cannot be confirmed.');
-      if (result.interpretationStatus !== 'proposed') {
-        throw new ConflictException('Only a proposed result can be confirmed.');
+      if (manual && result.interpretationStatus === 'confirmed') {
+        const linked = await results.findOne({ where: { id }, relations: { requirements: true } });
+        if (linked?.requirements.length === 1 && linked.requirements[0].id === input.requirementIds[0]) {
+          return linked;
+        }
+      }
+      if (result.interpretationStatus !== 'proposed' && !(manual && result.interpretationStatus === 'pending')) {
+        throw new ConflictException({
+          errorCode: 'RESULT_STATE_CONFLICT',
+          message: 'The result is no longer available for assignment or confirmation.',
+        });
       }
       if (!Array.isArray(input.requirementIds) || input.requirementIds.length === 0) {
         throw new BadRequestException('Select at least one checklist requirement before confirming the result.');
       }
-      let findings = input.extractedFindings ?? result.extractedFindings ?? [];
-      if (findings.length === 0) {
+      let findings: ExtractedFinding[] = input.extractedFindings ?? result.extractedFindings ?? [];
+      if (manual) {
+        // A manual choice links only the selected requirement. AI suggestions remain unconfirmed.
+        findings = findings.map((finding) => ({ ...finding, requirementIds: [] }));
+      } else if (findings.length === 0) {
         findings = [
           {
             testName: input.testName ?? result.testName,
@@ -313,29 +330,36 @@ export class RecordsService {
         ...new Set([...input.requirementIds, ...findings.flatMap((finding) => finding.requirementIds ?? [])]),
       ];
       const requirements = await manager.getRepository(Requirement).findByIds(requestedRequirementIds);
-      if (requirements.length !== requestedRequirementIds.length)
-        throw new NotFoundException('One or more requirements not found');
+      if (
+        requirements.length !== requestedRequirementIds.length ||
+        requirements.some(({ active }) => active === false)
+      ) {
+        throw new NotFoundException({
+          errorCode: 'CHECKLIST_REQUIREMENT_NOT_FOUND',
+          message: 'One or more active checklist requirements were not found.',
+        });
+      }
       if (
         requirements.some(
           (requirement) => requirement.patientApplicability !== 'both' && requirement.patientApplicability !== role,
         )
       ) {
-        throw new ForbiddenException('A result can only be linked to the authenticated user’s checklist.');
+        throw new ForbiddenException({
+          errorCode: 'CHECKLIST_ROLE_MISMATCH',
+          message: 'A result can only be linked to the authenticated user’s checklist.',
+        });
       }
       const requirementById = new Map(requirements.map((requirement) => [requirement.id, requirement]));
       for (const finding of findings) {
         for (const requirementId of finding.requirementIds ?? []) {
           const requirement = requirementById.get(requirementId);
           if (!requirement || !requirementMatchesFinding(finding.testName, requirement.name)) {
-            throw new BadRequestException('A checklist requirement does not match its linked finding.');
+            throw new BadRequestException({
+              errorCode: 'CHECKLIST_FINDING_MISMATCH',
+              message: 'A checklist requirement does not match its linked finding.',
+            });
           }
         }
-      }
-      const requiresNormality = requirements.some(
-        (requirement) => requirement.branchMetadata?.validityAppliesOnlyIfNoAbnormalities === true,
-      );
-      if (requiresNormality && !input.normality && !result.normality) {
-        throw new BadRequestException('Explicitly confirm whether the spermogram has abnormalities.');
       }
       result.testName = input.testName ?? result.testName;
       result.resultDate = input.resultDate ?? result.resultDate;
@@ -350,7 +374,11 @@ export class RecordsService {
           requirementMatchesFinding(finding.testName, requirement?.name ?? ''),
         );
         if (matchingIndex < 0) {
-          throw new BadRequestException('Every selected checklist requirement must be linked to a matching finding.');
+          if (manual) continue;
+          throw new BadRequestException({
+            errorCode: 'CHECKLIST_FINDING_MISMATCH',
+            message: 'Every selected checklist requirement must be linked to a matching finding.',
+          });
         }
         requirementIdsByFinding.get(matchingIndex)!.push(requirementId);
       }

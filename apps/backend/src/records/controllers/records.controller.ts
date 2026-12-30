@@ -16,7 +16,7 @@ import { ApiBody, ApiConsumes, ApiOperation, ApiProduces, ApiResponse, ApiTags }
 import { memoryStorage } from 'multer';
 import type { Response } from 'express';
 import type { AuthorizedRequest } from '../../auth/guards/telegram-init-data.guard';
-import { ConfirmResultDto } from '../dto/confirm-result.dto';
+import { AssignResultDto, ConfirmResultDto } from '../dto/confirm-result.dto';
 import { UpdateResultDateDto } from '../dto/update-result-date.dto';
 import { RecordsService } from '../services/records.service';
 import type { UploadedMedicalFile } from '../types/uploaded-medical-file.interface';
@@ -159,6 +159,13 @@ export class RecordsController {
   })
   confirm(@Param('id') id: string, @Body() dto: ConfirmResultDto, @Req() request: AuthorizedRequest) {
     return this.service.confirm(id, dto, request.telegramUser.id, request.patientRole);
+  }
+  @Post('results/:id/assign')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Manually link an uploaded result to one checklist requirement.' })
+  @ApiResponse({ status: 200, description: 'The result and its saved link.', type: MedicalResultResponseDto })
+  assign(@Param('id') id: string, @Body() dto: AssignResultDto, @Req() request: AuthorizedRequest) {
+    return this.service.assign(id, dto.requirementId, request.telegramUser.id, request.patientRole);
   }
   @Patch('results/:id/date')
   @HttpCode(200)

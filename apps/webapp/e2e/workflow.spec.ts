@@ -167,12 +167,8 @@ test('start preparation, interpret a pending upload once, confirm it and browse 
       proposal = { ...proposal!, interpretationStatus: 'confirmed', normality: body.normality };
       return route.fulfill({ status: 200, json: proposal });
     }
-    if (url.pathname.endsWith('/records/file-1/download'))
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/pdf',
-        body: Buffer.from('%PDF synthetic same-origin download'),
-      });
+    if (url.pathname.endsWith('/records/file-1/send'))
+      return route.fulfill({ json: { mode: 'document' } });
     if (url.pathname.endsWith('/archive'))
       return route.fulfill({ status: 200, body: 'synthetic archive' });
     return route.fulfill({ json: {} });
@@ -219,11 +215,11 @@ test('start preparation, interpret a pending upload once, confirm it and browse 
       .first(),
   ).toBeVisible();
   expect(interpretCalls).toBe(1);
-  await page.getByLabel('Норма', { exact: true }).check();
+  await expect(page.getByLabel('Норма', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Подтвердить' }).click();
   await expect(page.getByText('Анализ подтверждён.')).toBeVisible();
   expect(confirmedRequirementIds).toEqual([spermogramId]);
-  expect(confirmedNormality).toBe('normal');
+  expect(confirmedNormality).toBeUndefined();
 
   await page.goto('/records');
   const ownerTabs = page.getByRole('group', { name: 'Чьи анализы показывать' });
@@ -235,11 +231,10 @@ test('start preparation, interpret a pending upload once, confirm it and browse 
   await expect(page.locator('.analysis-checklist .linked-result')).toHaveCount(0);
   await ownerTabs.getByRole('button', { name: 'Мои анализы' }).click();
   await page.getByRole('button', { name: /Спермограмма \(2-4 дня воздержания\)/ }).click();
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page.getByRole('link', { name: 'Скачать файл sample.pdf' }).click(),
-  ]);
-  expect(download.suggestedFilename()).toBe('sample.pdf');
+  await page.getByRole('link', { name: 'Отправить файл в чат с ботом: sample.pdf' }).click();
+  const deliveryDialog = page.getByRole('dialog');
+  await expect(deliveryDialog.getByRole('heading', { name: 'Файл отправлен в чат с ботом' })).toBeVisible();
+  await deliveryDialog.getByText('Закрыть', { exact: true }).click();
 
   await page.getByRole('button', { name: 'Выбрать подготовку' }).click();
   const attemptDialog = page.getByRole('dialog');
@@ -724,8 +719,8 @@ for (const role of ['wife', 'husband'] as const) {
             },
           },
         });
-      if (url.pathname.endsWith('/records/partner-file/download'))
-        return route.fulfill({ body: 'synthetic partner file' });
+      if (url.pathname.endsWith('/records/partner-file/send'))
+        return route.fulfill({ json: { mode: 'document' } });
       if (url.pathname.endsWith('/interpret')) {
         interpretationCalls += 1;
         return route.fulfill({ status: 201, json: {} });
@@ -766,11 +761,10 @@ for (const role of ['wife', 'husband'] as const) {
     await expect(partnerFile).toHaveCount(1);
     await expect(partnerFile).toContainText('partner-unmatched.pdf');
     await expect(partnerFile.getByRole('button', { name: 'Назначить' })).toHaveCount(0);
-    const [partnerDownload] = await Promise.all([
-      page.waitForEvent('download'),
-      partnerFile.getByRole('link', { name: 'Скачать файл partner-unmatched.pdf' }).click(),
-    ]);
-    expect(partnerDownload.suggestedFilename()).toBe('partner-unmatched.pdf');
+    await partnerFile.getByRole('link', { name: 'Отправить файл в чат с ботом: partner-unmatched.pdf' }).click();
+    const deliveryDialog = page.getByRole('dialog');
+    await expect(deliveryDialog.getByRole('heading', { name: 'Файл отправлен в чат с ботом' })).toBeVisible();
+    await deliveryDialog.getByText('Закрыть', { exact: true }).click();
     await tabs.getByRole('button', { name: 'Мои анализы' }).click();
     await page.locator('.unmatched-file').getByRole('button', { name: 'Назначить' }).click();
     const assignment = page.getByRole('dialog');

@@ -15,7 +15,7 @@ const server = createServer((request, response) => {
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, result: true }));
     return;
   }
-  if (request.method === 'POST' && /^\/bot[^/]+\/sendMessage$/.test(request.url || '')) {
+  if (request.method === 'POST' && /^\/bot[^/]+\/(?:sendMessage|sendDocument)$/.test(request.url || '')) {
     request.resume();
     count += 1;
     response.writeHead(200, { 'content-type': 'application/json' }).end(
