@@ -64,7 +64,7 @@ jobs:
 
   publish:
     name: Build and publish monolith image
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     needs: verify
     steps:
@@ -92,7 +92,7 @@ jobs:
 
   deploy:
     name: Trigger Dokploy deployment
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     needs: publish
     steps:
