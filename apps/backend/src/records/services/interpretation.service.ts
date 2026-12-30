@@ -123,16 +123,19 @@ export class InterpretationService {
     let fileId: string | undefined;
     let stage = 'provider_file_upload';
     let providerRequestId: string | null | undefined;
+    const isImage = contentType === 'image/jpeg' || contentType === 'image/png';
     try {
-      const uploaded = await this.client.files.create({
-        file: await toFile(bytes, fileName.toLowerCase(), { type: contentType }),
-        purpose: 'user_data',
-      });
-      fileId = uploaded.id;
+      if (!isImage) {
+        const uploaded = await this.client.files.create({
+          file: await toFile(bytes, fileName.toLowerCase(), { type: contentType }),
+          purpose: 'user_data',
+        });
+        fileId = uploaded.id;
+      }
       this.logger.log(
         JSON.stringify({
           event: 'interpretation_input_file',
-          fileRef: hashText(fileId).slice(0, 12),
+          fileRef: hashText(isImage ? bytes.toString('base64') : fileId!).slice(0, 12),
           extension: fileName
             .split('.')
             .pop()
@@ -141,8 +144,8 @@ export class InterpretationService {
             .slice(0, 8),
           applicationMime: contentType,
           bytes: bytes.length,
-          inputType: 'input_file',
-          detail: contentType === 'application/pdf' ? 'high' : null,
+          inputType: isImage ? 'input_image' : 'input_file',
+          detail: isImage || contentType === 'application/pdf' ? 'high' : null,
         }),
       );
       const prompt = extractionInstructionsFor(requirements);
@@ -208,6 +211,17 @@ export class InterpretationService {
       );
       stage = 'responses_create';
       const responseStartedAt = Date.now();
+      const documentInput = isImage
+        ? {
+            type: 'input_image' as const,
+            image_url: `data:${contentType};base64,${bytes.toString('base64')}`,
+            detail: 'high' as const,
+          }
+        : {
+            type: 'input_file' as const,
+            file_id: fileId as string,
+            ...(contentType === 'application/pdf' ? { detail: 'high' as const } : {}),
+          };
       const response = await this.client.responses.create({
         model: this.model,
         input: [
@@ -219,9 +233,7 @@ export class InterpretationService {
                 text: prompt,
               },
               {
-                type: 'input_file',
-                file_id: fileId,
-                ...(contentType === 'application/pdf' ? { detail: 'high' as const } : {}),
+                ...documentInput,
               },
             ],
           },

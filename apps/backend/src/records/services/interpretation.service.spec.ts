@@ -113,6 +113,36 @@ describe('InterpretationService', () => {
     expect(prompt).not.toContain('Urinalysis');
   });
 
+  it('sends photographed JPEGs as inline image inputs instead of file references', async () => {
+    const service = new InterpretationService();
+    const filesCreate = jest.fn(async () => ({ id: 'unexpected-file' }));
+    let capturedRequest: Record<string, unknown> | undefined;
+    (service as unknown as { client: unknown }).client = {
+      files: {
+        create: filesCreate,
+        delete: jest.fn(async () => undefined),
+      },
+      responses: {
+        create: jest.fn(async (request: Record<string, unknown>) => {
+          capturedRequest = request;
+          return completedResponse(JSON.stringify({ findings: [] }));
+        }),
+      },
+    };
+
+    await expect(service.proposeFile(Buffer.from('jpeg-bytes'), 'photo.JPG', 'image/jpeg')).resolves.toMatchObject({
+      findings: [],
+    });
+
+    expect(filesCreate).not.toHaveBeenCalled();
+    const input = capturedRequest?.input as Array<{ content: Array<Record<string, unknown>> }>;
+    expect(input[0].content).toContainEqual({
+      type: 'input_image',
+      image_url: `data:image/jpeg;base64,${Buffer.from('jpeg-bytes').toString('base64')}`,
+      detail: 'high',
+    });
+  });
+
   it('returns every distinct finding and projects the first finding into legacy fields', async () => {
     const providerOutput = {
       findings: [
