@@ -8,10 +8,17 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
+
+export class AssignResultDto {
+  @ApiProperty({ format: 'uuid', description: 'Checklist requirement selected by the uploader.' })
+  @IsUUID()
+  requirementId: string;
+}
 
 export class ConfirmResultFindingDto {
   @ApiProperty({ nullable: true })
@@ -28,12 +35,12 @@ export class ConfirmResultFindingDto {
   @ApiProperty({ nullable: true, format: 'date' })
   @IsOptional()
   @IsDateString()
-  collectionDate: string | null;
+  collectionDate?: string | null;
 
   @ApiProperty({ nullable: true, format: 'date' })
   @IsOptional()
   @IsDateString()
-  issueDate: string | null;
+  issueDate?: string | null;
 
   @ApiProperty({ nullable: true })
   @IsOptional()

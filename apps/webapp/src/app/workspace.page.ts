@@ -1,6 +1,7 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { DatePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { WorkspaceNavigationState } from './core/workspace-navigation-state.service';
 import { TelegramApiService } from './core/telegram-api.service';
 import {
@@ -202,27 +203,6 @@ type RequirementOption = {
                             </div>
                           </article>
                         }
-                        @if (isUploadSpermogram()) {
-                          <fieldset>
-                            <legend>Оценка спермограммы</legend>
-                            <label
-                              ><input
-                                type="radio"
-                                name="upload-normality"
-                                (change)="setUploadNormality('normal')"
-                              />
-                              Норма</label
-                            >
-                            <label
-                              ><input
-                                type="radio"
-                                name="upload-normality"
-                                (change)="setUploadNormality('abnormal')"
-                              />
-                              Есть отклонения</label
-                            >
-                          </fieldset>
-                        }
                       } @else {
                         <p>Совпадений с вашим чек-листом не найдено.</p>
                       }
@@ -236,6 +216,14 @@ type RequirementOption = {
                           (click)="confirmUpload()"
                         >
                           Подтвердить
+                        </button>
+                        <button
+                          class="cancel-link"
+                          type="button"
+                          [disabled]="busy()"
+                          (click)="openAssignment(uploadProposal()!)"
+                        >
+                          Назначить вручную
                         </button>
                         <button class="cancel-link" type="button" (click)="resetUpload()">
                           Отмена
@@ -516,14 +504,14 @@ type RequirementOption = {
                 <span class="spinner"></span>
                 <strong>Обработка анализа</strong>
               </div>
-            } @else if (assignmentPhase() === 'error') {
-              <button type="button" [disabled]="busy()" (click)="retryAssignmentInterpretation()">
-                Повторить обработку
-              </button>
             } @else if (assignmentResult(); as result) {
               <section class="assignment-result">
                 <h3>Результат обработки</h3>
-                @if (result.matchedFindings !== undefined) {
+                @if (result.interpretationStatus === 'pending') {
+                  <button type="button" [disabled]="busy()" (click)="interpretAssignment(result)">
+                    Распознать документ
+                  </button>
+                } @else if (result.matchedFindings !== undefined) {
                   @if (result.matchedFindings.length) {
                     @for (finding of result.matchedFindings; track finding.findingIndex) {
                       <article class="proposal-finding">
@@ -574,27 +562,6 @@ type RequirementOption = {
                 >
                   {{ option.name }}
                 </button>
-              }
-              @if (isAssignmentSpermogram()) {
-                <fieldset>
-                  <legend>Результат спермограммы</legend>
-                  <label
-                    ><input
-                      type="radio"
-                      name="assignment-normality"
-                      (change)="assignmentNormality.set('normal')"
-                    />
-                    Норма</label
-                  >
-                  <label
-                    ><input
-                      type="radio"
-                      name="assignment-normality"
-                      (change)="assignmentNormality.set('abnormal')"
-                    />
-                    Есть отклонения</label
-                  >
-                </fieldset>
               }
               <button type="button" [disabled]="busy() || !canAssign()" (click)="assignSelected()">
                 Назначить
@@ -1430,7 +1397,6 @@ export class WorkspacePage implements OnInit {
   readonly selectedRequirements = signal<Record<string, string[]>>({});
   readonly selectedFindingRequirements = signal<Record<string, Record<number, string[]>>>({});
   readonly uploadFindingDates = signal<Record<string, Record<number, string>>>({});
-  readonly spermogramNormality = signal<Record<string, 'normal' | 'abnormal' | undefined>>({});
   readonly ownerFilter = signal<'mine' | 'partner'>('mine');
   readonly searchQuery = signal('');
   readonly expandedRequirements = signal<Record<string, boolean>>({});
@@ -1440,10 +1406,8 @@ export class WorkspacePage implements OnInit {
   readonly assignmentResult = signal<MedicalResult | undefined>(undefined);
   readonly assignmentOwnerId = signal<string | undefined>(undefined);
   readonly assignmentRole = signal<PatientRole | undefined>(undefined);
-  readonly assignmentPhase = signal<'idle' | 'processing' | 'review' | 'error'>('idle');
-  readonly assignmentError = signal('');
+  readonly assignmentPhase = signal<'idle' | 'processing' | 'review'>('idle');
   readonly assignmentRequirementId = signal('');
-  readonly assignmentNormality = signal<'normal' | 'abnormal' | undefined>(undefined);
   readonly uploadPhase = signal<'form' | 'uploading' | 'processing' | 'review'>('form');
   readonly uploadProposal = signal<MedicalResult | undefined>(undefined);
   readonly previewUrl = signal<string | undefined>(undefined);
@@ -1620,7 +1584,7 @@ export class WorkspacePage implements OnInit {
       return;
     }
     const text =
-      e instanceof Error
+      e instanceof Error || e instanceof HttpErrorResponse
         ? this.translateError(e.message)
         : 'Не удалось выполнить запрос. Попробуйте ещё раз.';
     this.showToast(text, 'error');
@@ -1656,7 +1620,7 @@ export class WorkspacePage implements OnInit {
       if (response?.errorCode === 'INTERPRETATION_INVALID_OUTPUT')
         return 'Не удалось проверить результат распознавания. Попробуйте ещё раз.';
     }
-    return error instanceof Error
+    return error instanceof Error || error instanceof HttpErrorResponse
       ? this.translateError(error.message)
       : 'Не удалось обработать анализ. Попробуйте ещё раз.';
   }
@@ -1864,15 +1828,9 @@ export class WorkspacePage implements OnInit {
     this.assignmentOwnerId.set(ownerId);
     this.assignmentRole.set(role);
     this.assignmentRequirementId.set('');
-    this.assignmentNormality.set(undefined);
     this.deliveryMessage.set('');
-    this.assignmentError.set('');
+    this.assignmentPhase.set('review');
     this.modal.set('assignment');
-    if (result.interpretationStatus === 'pending') {
-      this.interpretAssignment(result);
-    } else {
-      this.assignmentPhase.set('review');
-    }
   }
   closeModal(): void {
     this.modal.set(null);
@@ -1880,19 +1838,12 @@ export class WorkspacePage implements OnInit {
     this.assignmentOwnerId.set(undefined);
     this.assignmentRole.set(undefined);
     this.assignmentPhase.set('idle');
-    this.assignmentError.set('');
     this.assignmentRequirementId.set('');
-    this.assignmentNormality.set(undefined);
     this.deliveryMessage.set('');
   }
-  retryAssignmentInterpretation(): void {
-    const result = this.assignmentResult();
-    if (result?.interpretationStatus === 'pending') this.interpretAssignment(result);
-  }
-  private interpretAssignment(result: MedicalResult): void {
-    if (this.assignmentPhase() === 'processing') return;
+  interpretAssignment(result: MedicalResult): void {
+    if (this.busy() || result.interpretationStatus !== 'pending') return;
     this.assignmentPhase.set('processing');
-    this.assignmentError.set('');
     this.busy.set(true);
     this.api.interpret(result.id).subscribe({
       next: (proposal) => {
@@ -1904,14 +1855,10 @@ export class WorkspacePage implements OnInit {
       error: (error) => {
         this.busy.set(false);
         if (this.modal() !== 'assignment' || this.assignmentResult()?.id !== result.id) return;
-        this.assignmentError.set(this.translateInterpretationError(error));
-        this.showToast(this.assignmentError(), 'error');
-        this.assignmentPhase.set('error');
+        this.showToast(this.translateInterpretationError(error), 'error');
+        this.assignmentPhase.set('review');
       },
     });
-  }
-  isAssignmentSpermogram(): boolean {
-    return this.assignmentRequirementId() === ID(38);
   }
   assignmentOptions() {
     const role = this.assignmentRole();
@@ -1926,34 +1873,24 @@ export class WorkspacePage implements OnInit {
       this.assignmentOwnerId() === this.telegram.currentUserId() &&
       this.assignmentRole() === this.patientRole() &&
       !!this.assignmentRequirementId() &&
-      this.assignmentOptions().some((option) => option.id === this.assignmentRequirementId()) &&
-      (!this.isAssignmentSpermogram() || !!this.assignmentNormality())
+      this.assignmentOptions().some((option) => option.id === this.assignmentRequirementId())
     );
   }
   assignSelected(): void {
     const result = this.assignmentResult();
     const requirementId = this.assignmentRequirementId();
-    if (!result || !requirementId || !this.canAssign()) return;
-    const normality = this.isAssignmentSpermogram() ? this.assignmentNormality() : undefined;
+    if (!result || this.busy() || !this.canAssign()) return;
     const fromUpload = this.uploadProposal()?.id === result.id;
     this.busy.set(true);
-    this.assignmentError.set('');
-    this.api.confirm(result.id, result, [requirementId], normality).subscribe({
+    this.api.assign(result.id, requirementId).subscribe({
       next: () => {
         this.showToast('Анализ назначен.', 'success');
         this.closeModal();
         if (fromUpload) this.resetUpload();
         this.loadRecords();
+        this.loadRequirementOptions(this.activeCycle()?.id);
       },
-      error: (error) => {
-        this.busy.set(false);
-        this.assignmentError.set(
-          error instanceof Error
-            ? this.translateError(error.message)
-            : 'Не удалось назначить анализ. Попробуйте ещё раз.',
-        );
-        this.showToast(this.assignmentError(), 'error');
-      },
+      error: (error) => this.fail(error),
     });
   }
   validUntil(result: MedicalResult, requirementId: string): Date | null {
@@ -1987,7 +1924,7 @@ export class WorkspacePage implements OnInit {
       option?.branchMetadata?.['validityAppliesOnlyIfNoAbnormalities'] === true &&
       result.normality !== 'normal'
     ) {
-      return 'не годен при отклонениях';
+      return result.normality === 'abnormal' ? 'не годен при отклонениях' : 'срок действия не рассчитан';
     }
     if (option?.validityDays === null) return 'срок не ограничен';
     return 'срок неизвестен';
@@ -2047,10 +1984,8 @@ export class WorkspacePage implements OnInit {
           this.api.interpret(result.id).subscribe({
             next: (proposal) => this.showUploadReview(file.id, result, proposal),
             error: (error) => {
-              this.busy.set(false);
-              this.uploadPhase.set('form');
-              this.fail(error);
-              this.loadRecords();
+              this.showUploadReview(file.id, result, result);
+              this.showToast(this.translateInterpretationError(error), 'error');
             },
           });
           return;
@@ -2219,22 +2154,9 @@ export class WorkspacePage implements OnInit {
         : [...current, requirementId],
     }));
   }
-  isUploadSpermogram(): boolean {
-    const result = this.uploadProposal();
-    return !!result && this.selectedFor(result.id).includes(ID(38));
-  }
-  setUploadNormality(normality: 'normal' | 'abnormal') {
-    const result = this.uploadProposal();
-    if (!result) return;
-    this.spermogramNormality.update((values) => ({ ...values, [result.id]: normality }));
-  }
   canConfirmUpload(): boolean {
     const result = this.uploadProposal();
-    if (!result) return false;
-    const selected = this.selectedFor(result.id);
-    return (
-      selected.length > 0 && (!selected.includes(ID(38)) || !!this.spermogramNormality()[result.id])
-    );
+    return !!result && this.selectedFor(result.id).length > 0;
   }
   confirmUpload() {
     const result = this.uploadProposal();
@@ -2264,7 +2186,6 @@ export class WorkspacePage implements OnInit {
         result.id,
         commonDate ? { ...result, resultDate: commonDate } : result,
         selected,
-        selected.includes(ID(38)) ? this.spermogramNormality()[result.id] : undefined,
         extractedFindings,
       )
       .subscribe({
@@ -2317,26 +2238,6 @@ export class WorkspacePage implements OnInit {
   }
   applicabilityLabel(applicability: 'wife' | 'husband' | 'both'): string {
     return { wife: 'женщина', husband: 'мужчина', both: 'оба' }[applicability];
-  }
-  isSpermogramSelected(rid: string): boolean {
-    return this.selectedFor(rid).some((id) => id === ID(38));
-  }
-  canConfirm(id: string): boolean {
-    return !this.isSpermogramSelected(id) || !!this.spermogramNormality()[id];
-  }
-  setSpermogramNormality(id: string, v: 'normal' | 'abnormal') {
-    this.spermogramNormality.update((a) => ({ ...a, [id]: v }));
-  }
-  confirm(r: MedicalResult) {
-    this.busy.set(true);
-    const n = this.isSpermogramSelected(r.id) ? this.spermogramNormality()[r.id] : undefined;
-    this.api.confirm(r.id, r, this.selectedFor(r.id), n).subscribe({
-      next: () => {
-        this.showToast('Результат подтверждён.', 'success');
-        this.loadRecords();
-      },
-      error: (e) => this.fail(e),
-    });
   }
   saveResultDate(result: MedicalResult, requirementId: string, event: Event): void {
     const value = (event.target as HTMLInputElement).value;

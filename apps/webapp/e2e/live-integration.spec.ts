@@ -1,5 +1,4 @@
 import { createHmac } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
 const wifeId = 111111111;
@@ -132,7 +131,7 @@ test('real browser flow: cycle, live upload proposal, explicit checklist confirm
     return response.json();
   }, initData);
   const confirmedFile = linkedHistory.find(
-    (file: { originalName: string }) => file.originalName === filename,
+    (file: { originalName: string; id: string }) => file.originalName === filename,
   );
   expect(
     confirmedFile?.results?.some(
@@ -149,12 +148,12 @@ test('real browser flow: cycle, live upload proposal, explicit checklist confirm
     page.getByRole('checkbox', { name: 'Есть результат: Общий анализ крови' }),
   ).toBeChecked();
   await page.getByRole('button', { name: /Общий анализ крови/ }).click();
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page.getByRole('link', { name: `Скачать файл ${filename}` }).click(),
-  ]);
-  expect(download.suggestedFilename()).toBe(filename);
-  const downloadedBytes = await readFile(await download.path());
-  expect(downloadedBytes.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+  await page.getByRole('link', { name: `Отправить файл в чат с ботом: ${filename}` }).click();
+  await expect(page.getByRole('heading', { name: 'Файл отправлен в чат с ботом' })).toBeVisible();
+  const download = await page.request.get(`/api/records/${confirmedFile.id}/download`, {
+    headers: { 'X-Telegram-Init-Data': initData },
+  });
+  expect(download.ok()).toBe(true);
+  expect(await download.body()).toEqual(syntheticPdf());
   await expect(page.getByRole('alert')).toHaveCount(0);
 });

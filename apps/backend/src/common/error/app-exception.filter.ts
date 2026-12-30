@@ -1,5 +1,6 @@
 import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { QueryFailedError } from 'typeorm';
 
 function statusToCode(status: number): string {
   const map: Record<number, string> = {
@@ -26,6 +27,8 @@ export class AppExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
     const path = request.path;
+    const linkOperation =
+      request.method === 'POST' ? /^\/records\/results\/[^/]+\/(assign|confirm)\/?$/.exec(path)?.[1] : undefined;
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let message = 'Internal server error';
@@ -50,11 +53,25 @@ export class AppExceptionFilter implements ExceptionFilter {
       } else {
         errorCode = statusToCode(status);
       }
-      if (status >= 500) {
+      if (status >= 500 && !linkOperation) {
         this.logger.error(`${request.method} ${path} → ${status} code=${errorCode ?? 'INTERNAL_ERROR'}`);
       }
-    } else {
+    } else if (!linkOperation) {
       this.logger.error(`Unhandled exception on ${request.method} ${path} type=${exceptionType(exception)}`);
+    }
+
+    if (linkOperation) {
+      const driverCode: unknown = exception instanceof QueryFailedError ? exception.driverError.code : undefined;
+      const context = JSON.stringify({
+        event: 'record_link_failed',
+        operation: linkOperation,
+        status,
+        errorCode: errorCode ?? statusToCode(status),
+        databaseCode:
+          typeof driverCode === 'string' && /^ER_[A-Z0-9_]{1,80}$/.test(driverCode) ? driverCode : undefined,
+      });
+      if (status >= 500) this.logger.error(context);
+      else this.logger.warn(context);
     }
 
     response.status(status).json({

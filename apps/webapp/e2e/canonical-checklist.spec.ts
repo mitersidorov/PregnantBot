@@ -106,9 +106,9 @@ test('renders the API checklist by role and preserves IDs in assignment confirma
           },
         ],
       });
-    if (u.pathname.endsWith('/confirm')) {
+    if (u.pathname.endsWith('/assign')) {
       confirmCalls += 1;
-      confirmed = req.postDataJSON().requirementIds;
+      confirmed = [req.postDataJSON().requirementId];
       assigned = true;
       return route.fulfill({ json: { id: 'r' } });
     }
@@ -172,13 +172,17 @@ test('renders the API checklist by role and preserves IDs in assignment confirma
   await expect(page.getByRole('button', { name: names[5] })).toHaveCount(0);
   await page.goto('/records');
   await expect(page.locator('#file')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Показать' }).click();
   const unmatched = page.locator('.unmatched-file');
   await expect(unmatched).toHaveCount(1);
-  await expect(unmatched.getByRole('link', { name: 'Скачать файл source.pdf' })).toBeVisible();
+  await expect(unmatched.getByRole('link', { name: 'Отправить файл в чат с ботом: source.pdf' })).toBeVisible();
   await expect(unmatched.locator('button, a')).toHaveCount(2);
   const interpretRequest = page.waitForRequest((request) => request.url().includes('/interpret'));
   await unmatched.getByRole('button', { name: 'Назначить' }).click();
   const assignment = page.getByRole('dialog');
+  await expect(assignment.getByRole('button', { name: /Биохимический анализ крови \(АЛТ\)/ })).toBeVisible();
+  expect(interpretationCalls).toBe(0);
+  await assignment.getByRole('button', { name: 'Распознать документ' }).click();
   await expect(assignment.getByRole('status')).toContainText('Обработка анализа');
   await interpretRequest;
   expect(interpretationCalls).toBe(1);
@@ -187,7 +191,7 @@ test('renders the API checklist by role and preserves IDs in assignment confirma
   await expect(page.locator('.toast-error')).toContainText('Не удалось распознать документ');
   expect(confirmCalls).toBe(0);
   const retryRequest = page.waitForRequest((request) => request.url().includes('/interpret'));
-  await assignment.getByRole('button', { name: 'Повторить обработку' }).click();
+  await assignment.getByRole('button', { name: 'Распознать документ' }).click();
   await expect(assignment.getByRole('status')).toContainText('Обработка анализа');
   await retryRequest;
   releaseRetryInterpretation();

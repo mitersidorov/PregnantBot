@@ -112,7 +112,6 @@ export class PregnantBotApi {
     id: string,
     proposal: Partial<MedicalResult>,
     requirementIds: string[] = [],
-    normality?: 'normal' | 'abnormal',
     extractedFindings?: ExtractedFinding[],
   ): Observable<MedicalResult> {
     return this.http.post<MedicalResult>(
@@ -121,11 +120,16 @@ export class PregnantBotApi {
         testName: proposal.testName,
         resultDate: proposal.resultDate,
         summary: proposal.summary,
-        extractedFindings: proposal.extractedFindings,
+        extractedFindings: extractedFindings ?? proposal.extractedFindings,
         requirementIds,
-        ...(extractedFindings ? { extractedFindings } : {}),
-        ...(normality ? { normality } : {}),
       },
+      this.options(),
+    );
+  }
+  assign(id: string, requirementId: string): Observable<MedicalResult> {
+    return this.http.post<MedicalResult>(
+      `/api/records/results/${encodeURIComponent(id)}/assign`,
+      { requirementId },
       this.options(),
     );
   }
